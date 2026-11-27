@@ -1,0 +1,9 @@
+.env
+config.yaml
+certs/
+*.bin
+*.dump
+*.sqlite3*
+.venv/
+.git/
+**/__pycache__/

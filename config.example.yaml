@@ -1,0 +1,45 @@
+server:
+  host: '127.0.0.1'
+  port: 8443
+  tls:
+    certificate: certs/acer.crt
+    private_key: certs/acer.key
+    handshake_timeout: 10
+  http_timeout: 15
+  max_clients: 32
+  max_body_size: 1048576
+logging:
+  level: INFO
+  log_measurements: true
+devices:
+  auto_discovery: true
+  offline_timeout: 180
+  names: {}
+validation:
+  enabled: true
+  max_age_seconds: 300
+  max_history: 50000
+integrations:
+  openhab:
+    enabled: false
+    url: http://127.0.0.1:8080
+    token_env: OPENHAB_TOKEN
+    auto_create_items: true
+    item_prefix: Acer
+  mqtt:
+    enabled: false
+    host: localhost
+    port: 1883
+    topic_prefix: acer
+    discovery: true
+    tls: false
+  webhook:
+    enabled: false
+    url: http://localhost:9000/measurements
+    token_env: WEBHOOK_TOKEN
+dashboard:
+  enabled: true
+storage:
+  enabled: true
+  path: measurements.sqlite3
+  retention_days: 30

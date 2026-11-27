@@ -1,0 +1,11 @@
+[Unit]
+Description=Acer local DNS
+After=network-online.target
+Wants=network-online.target
+[Service]
+ExecStartPre=/usr/sbin/dnsmasq --test --conf-file=/etc/dnsmasq-acer.conf
+ExecStart=/usr/sbin/dnsmasq --no-daemon --conf-file=/etc/dnsmasq-acer.conf
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

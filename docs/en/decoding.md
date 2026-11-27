@@ -1,0 +1,4 @@
+# Decoding v4.2
+BAT: low seven bits are percentage, bit 7 is external power, confirmed on AM100. SS: six two-bit fields (CO2, PM2.5, PM10, temperature, humidity, VOC); 0 off, 1 ready, 2 warming, 3 fault. HTTPS mapping inferred from Android BLE code and observations. BUT: y on press, n otherwise, confirmed on AM100. Last live press is held in memory until restart; raw samples remain in SQLite. VOC HTTPS conversion is not established. IAQ, CO2 and PM thresholds come from Android arrays.xml; dashboard palette is a design choice, not a health standard. Existing OpenHAB items are preserved; BatteryPercent, USBConnected, six Status items and LastButtonPress are added. No SQLite schema changes.
+
+The reference dashboard screenshot shows SS=1685 with code 2 for temperature and humidity despite available readings. The exact meaning of code 2 over HTTPS is therefore not established; warming is a provisional label.

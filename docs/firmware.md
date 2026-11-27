@@ -1,0 +1,2 @@
+# Firmware compatibility
+Only the original sector with the SHA256 checked by firmware/patch_dns.py is supported. The generator is offline and does not flash hardware. Keep a full private backup and verify the output before programming. Do not publish dumps: they may contain Wi-Fi credentials. Existing patched devices require no further firmware change. Network-side DNS redirection is an alternative. Hardware programming and recovery are not automated in this release.

@@ -1,0 +1,302 @@
+
+proc rd32 {addr} {
+    return [lindex [read_memory $addr 32 1] 0]
+}
+
+proc spi_wait {} {
+    for {set i 0} {$i < 100} {incr i} {
+        if {([rd32 0x40006028] & 1) == 0} {
+            return
+        }
+        sleep 1
+    }
+    error "SPI BUSY TIMEOUT"
+}
+
+proc spi_tx {cmd} {
+    mww 0x40006008 0
+    mww 0x40006118 0
+    mww 0x40006000 [expr {[rd32 0x40006000] & 0xFFF0FCFF}]
+    mwb 0x40006060 $cmd
+    mww 0x40006008 1
+    spi_wait
+    mww 0x40006008 0
+}
+
+proc spi_status {} {
+    mww 0x40006008 0
+    mww 0x40006118 3
+    mww 0x40006004 1
+    mww 0x40006000 [expr {([rd32 0x40006000] & 0xFFF0FFFF) | 0x300}]
+    mwb 0x40006060 0x05
+    mww 0x40006008 1
+    spi_wait
+    set rx [rd32 0x40006024]
+    mww 0x40006008 0
+
+    if {$rx != 1} {
+        error "INVALID RX FIFO LEVEL"
+    }
+
+    return [lindex [read_memory 0x40006060 8 1] 0]
+}
+
+halt
+
+set wdg [rd32 0x40002800]
+
+if {$wdg != 0x44A5BA03} {
+    resume
+    error "UNEXPECTED WATCHDOG CONFIGURATION"
+}
+
+mww 0x40002800 0x4500BA03
+
+if {[rd32 0x40002800] != 0x4400BA03} {
+    error "WATCHDOG NOT DISABLED"
+}
+
+echo "WATCHDOG DISABLED"
+
+set pins [rd32 0x400002C0]
+set ctrl0 [rd32 0x40006000]
+set ctrl1 [rd32 0x40006004]
+set enabled [rd32 0x40006008]
+set addrlen [rd32 0x40006118]
+
+set result [catch {
+
+    if {$enabled != 0 || $addrlen != 3} {
+        error "UNEXPECTED SPI CONFIGURATION"
+    }
+
+    mww 0x400002C0 [expr {$pins | 1}]
+    sleep 10
+
+    if {[rd32 0x98000000] != 0x96969999} {
+        error "INVALID FLASH HEADER"
+    }
+
+
+    echo "CHECKING FULL TEST SECTOR"
+
+    set expected {
+@PATCHED@
+    }
+
+    for {set i 0} {$i < 1024} {incr i 64} {
+        set addr [expr {0x98090000 + $i * 4}]
+        set actual [read_memory $addr 32 64]
+
+        for {set j 0} {$j < 64} {incr j} {
+            set index [expr {$i + $j}]
+
+            if {[lindex $actual $j] != [lindex $expected $index]} {
+                error "TEST SECTOR CONTENT MISMATCH"
+            }
+        }
+    }
+
+    echo "TEST SECTOR VERIFIED"
+
+    if {[spi_status] != 0} {
+        error "UNEXPECTED FLASH STATUS"
+    }
+
+    spi_tx 0x06
+
+    if {[spi_status] != 2} {
+        error "WRITE ENABLE FAILED"
+    }
+
+    echo "WRITE ENABLE OK"
+
+    mww 0x40006008 0
+    mww 0x40006000 [expr {$ctrl0 & 0xFFF0FCFF}]
+    mww 0x40006118 3
+
+    mwb 0x40006060 0x20
+    mwb 0x40006060 0x09
+    mwb 0x40006060 0x00
+    mwb 0x40006060 0x00
+
+    echo "STARTING SECTOR ERASE"
+
+    mww 0x40006008 1
+    spi_wait
+    mww 0x40006008 0
+
+    set done 0
+
+    for {set i 0} {$i < 500} {incr i} {
+        set status [spi_status]
+
+        if {($status & 1) == 0} {
+            set done 1
+            break
+        }
+
+        sleep 10
+    }
+
+    if {!$done} {
+        error "ERASE TIMEOUT"
+    }
+
+    echo [format "FINAL FLASH STATUS: 0x%02X" $status]
+
+    if {$status != 0} {
+        error "UNEXPECTED FINAL FLASH STATUS"
+    }
+
+    mww 0x40006000 $ctrl0
+    mww 0x40006004 $ctrl1
+    mww 0x40006118 $addrlen
+
+
+
+    for {set offset 0} {$offset < 4096} {incr offset 256} {
+        foreach word [read_memory [expr {0x98090000 + $offset}] 32 64] {
+            if {$word != 0xFFFFFFFF} {
+                error "ERASE VERIFICATION FAILED"
+            }
+        }
+    }
+
+    echo "SECTOR ERASE SUCCESSFUL"
+
+    set words {
+@ORIGINAL@
+    }
+
+    echo "STARTING FULL SECTOR PROGRAMMING"
+
+    for {set page 0} {$page < 16} {incr page} {
+
+        echo [format "PROGRAMMING PAGE %d/16" [expr {$page + 1}]]
+
+        set first [expr {$page * 64}]
+        set last [expr {$first + 64}]
+
+        for {set i $first} {$i < $last} {incr i} {
+
+
+            set value [lindex $words $i]
+
+            if {$value == 0xFFFFFFFF} {
+                continue
+            }
+
+            set addr [expr {0x98090000 + $i * 4}]
+
+            mww 0x40006008 0
+            mww 0x40006000 $ctrl0
+            mww 0x40006004 $ctrl1
+            mww 0x40006118 $addrlen
+
+            mww $addr $value
+
+            spi_wait
+
+            set done 0
+
+            for {set retry 0} {$retry < 100} {incr retry} {
+                set status [spi_status]
+
+                if {($status & 1) == 0} {
+                    set done 1
+                    break
+                }
+
+                sleep 1
+            }
+
+            if {!$done || $status != 0} {
+                error [format "WRITE FAILED AT 0x%08X" $addr]
+            }
+        }
+
+        mww 0x40006000 $ctrl0
+        mww 0x40006004 $ctrl1
+        mww 0x40006118 $addrlen
+
+        set page_addr [expr {0x98090000 + $page * 256}]
+        set actual [read_memory $page_addr 32 64]
+
+        for {set j 0} {$j < 64} {incr j} {
+            set expected [lindex $words [expr {$first + $j}]]
+
+            if {[lindex $actual $j] != $expected} {
+                error [format "PAGE %d VERIFICATION FAILED" $page]
+            }
+        }
+
+        echo [format "PAGE %d/16 VERIFIED" [expr {$page + 1}]]
+    }
+
+    dump_image acer_original_firmware_readback.bin 0x98090000 0x1000
+
+    echo "FULL SECTOR PROGRAMMING SUCCESSFUL"
+
+
+} message]
+
+echo "TEST STATUS: $result"
+
+if {$result != 0} {
+    echo "ERROR: $message"
+}
+
+set cleanup [catch {
+
+    spi_wait
+
+    if {([spi_status] & 1) != 0} {
+        error "FLASH STILL BUSY"
+    }
+
+    spi_tx 0x04
+
+    if {[spi_status] != 0} {
+        error "FLASH CLEANUP FAILED"
+    }
+
+    mww 0x40006008 0
+    mww 0x40006000 $ctrl0
+    mww 0x40006004 $ctrl1
+    mww 0x40006118 $addrlen
+    mww 0x40006008 $enabled
+    mww 0x400002C0 $pins
+
+    echo "HARDWARE CONTEXT RESTORED"
+
+} cleanup_message]
+
+echo "CLEANUP STATUS: $cleanup"
+
+if {$result != 0} {
+    echo "WATCHDOG REMAINS DISABLED"
+    error "PROGRAMMING FAILED - DO NOT RESUME OR RESET"
+}
+
+
+if {$cleanup != 0} {
+    echo "CLEANUP ERROR: $cleanup_message"
+    error "DO NOT RESUME TARGET"
+}
+
+if {[rd32 0xE000ED00] != 0x412FC231} {
+    error "CPUID CHECK FAILED - DO NOT RESUME"
+}
+
+mww 0x40002800 [expr {$wdg | 0x01000000}]
+
+if {[rd32 0x40002800] != $wdg} {
+    error "WATCHDOG RESTORE FAILED"
+}
+
+echo "WATCHDOG RESTORED"
+
+resume
+shutdown
+

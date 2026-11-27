@@ -1,0 +1,12 @@
+[Unit]
+Description=Acer local HTTPS
+After=network-online.target acer-dns.service
+Wants=network-online.target acer-dns.service
+[Service]
+WorkingDirectory=/home/pi/acer-air-monitor-local
+ExecStart=/home/pi/acer-air-monitor-local/.venv/bin/python -u main.py --config config.yaml
+EnvironmentFile=/home/pi/acer-air-monitor-local/.env
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
